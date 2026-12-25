@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, time
 from types import SimpleNamespace
 
@@ -57,7 +58,33 @@ def test_reminder_commands_and_modal_are_owner_scoped(tmp_path):
                                "time": {"value": {"selected_time": "12:00"}}}}
     app.views["reminder_edit"](lambda **kw: acks.append(kw), {"view": view, "user": {"id": "U2"}}, client)
     assert db.get_reminder(own).title == "private synthetic A"
+    forged = dict(view)
+    forged_metadata = json.loads(view["private_metadata"])
+    forged_metadata["user_id"] = "U2"
+    forged["private_metadata"] = json.dumps(forged_metadata)
+    app.views["reminder_edit"](lambda **kw: acks.append(kw), {"view": forged, "user": {"id": "U2"}}, client)
+    assert db.get_reminder(own).title == "private synthetic A"
     app.views["reminder_edit"](lambda **kw: acks.append(kw), {"view": view, "user": {"id": "U1"}}, client)
     assert db.get_reminder(own).title == "updated synthetic"
     command(f"delete {own}")
     assert db.get_reminder(own).status == "deleted"
+
+
+def test_sql_owner_scope_on_day_boundaries_and_completed_reminders(tmp_path):
+    db = Database(tmp_path / "privacy-boundary.db")
+    service = ReminderService(db)
+    now = datetime(2099, 1, 1, 0, 0, tzinfo=JST)
+    own = db.add_reminder("own midnight", now, "C1", "U1", now)
+    other = db.add_reminder("other midnight", now, "C2", "U2", now)
+    following = datetime(2099, 1, 2, 0, 0, tzinfo=JST)
+    db.add_reminder("next day", following, "C1", "U1", now)
+    assert [item.id for item in service.list_for_day(now.date(), user_id="U1")] == [own]
+    assert [item.id for item in service.list_for_day(now.date(), user_id="U2")] == [other]
+    assert {item.id for item in db.due_reminders(now, now)} == {own, other}
+    assert not db.update_reminder(own, "unauthorized", following, user_id="U2")
+    assert db.delete_reminder(own, user_id="U2") is None
+    db.mark_reminder_notified(own, now)
+    assert not db.update_reminder(own, "too late", following, user_id="U1")
+    assert db.delete_reminder(own, user_id="U1") is None
+    assert db.get_reminder(own).title == "own midnight"
+    assert db.get_reminder(own).status == "notified"
