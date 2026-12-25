@@ -192,6 +192,9 @@ def register_handlers(
         text = command.get("text", "").strip()
         channel_id = command.get("channel_id") or config.reminder_channel_id
         user_id = command.get("user_id", "")
+        if not user_id:
+            respond("⚠️ 利用者を確認できません。")
+            return
 
         if not text or text == "add":
             client.views_open(
@@ -224,7 +227,7 @@ def register_handlers(
             return
 
         if text == "list":
-            items = reminders.list_all()
+            items = reminders.list_all(user_id=user_id)
             if not items:
                 respond("📅 登録されている予定はありません。")
                 return
@@ -240,7 +243,7 @@ def register_handlers(
                 if text == "tomorrow"
                 else timedelta()
             )
-            items = reminders.list_for_day(day)
+            items = reminders.list_for_day(day, user_id=user_id)
             label = "明日" if text == "tomorrow" else "今日"
             if not items:
                 respond(f"📅 {label}の予定はありません。")
@@ -260,7 +263,7 @@ def register_handlers(
                 respond("⚠️ 例：`/reminder delete 15`")
                 return
 
-            deleted = db.delete_reminder(reminder_id)
+            deleted = db.delete_reminder(reminder_id, user_id=user_id)
             if deleted is None:
                 respond("⚠️ 該当する未完了リマインダーが見つかりません。")
                 return
@@ -278,7 +281,7 @@ def register_handlers(
                 return
 
             reminder = db.get_reminder(reminder_id)
-            if reminder is None or reminder.status != "pending":
+            if reminder is None or reminder.status != "pending" or reminder.user_id != user_id:
                 respond("⚠️ 該当する未完了リマインダーが見つかりません。")
                 return
 
@@ -303,6 +306,9 @@ def register_handlers(
     def handle_reminder_create(ack, body, client):
         try:
             item, metadata = _extract_modal_input(body)
+            actor_id = body.get("user", {}).get("id", "")
+            if not actor_id or metadata.get("user_id") != actor_id:
+                raise ValueError("利用者を確認できません")
             if item.scheduled_at <= now_jst():
                 ack(
                     response_action="errors",
@@ -315,10 +321,7 @@ def register_handlers(
 
         ack()
         channel_id = metadata.get("channel_id") or config.reminder_channel_id
-        user_id = (
-            metadata.get("user_id")
-            or body.get("user", {}).get("id", "")
-        )
+        user_id = actor_id
         reminder_id = reminders.create(item, channel_id, user_id)
         client.chat_postEphemeral(
             channel=channel_id,
@@ -336,6 +339,9 @@ def register_handlers(
     def handle_reminder_edit(ack, body, client):
         try:
             item, metadata = _extract_modal_input(body)
+            actor_id = body.get("user", {}).get("id", "")
+            if not actor_id or metadata.get("user_id") != actor_id:
+                raise ValueError("利用者を確認できません")
             if item.scheduled_at <= now_jst():
                 ack(
                     response_action="errors",
@@ -354,6 +360,7 @@ def register_handlers(
             reminder_id,
             item.title,
             item.scheduled_at,
+            user_id=actor_id,
         ):
             ack(
                 response_action="errors",
@@ -363,10 +370,7 @@ def register_handlers(
 
         ack()
         channel_id = metadata.get("channel_id") or config.reminder_channel_id
-        user_id = (
-            metadata.get("user_id")
-            or body.get("user", {}).get("id", "")
-        )
+        user_id = actor_id
         client.chat_postEphemeral(
             channel=channel_id,
             user=user_id,

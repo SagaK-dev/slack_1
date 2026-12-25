@@ -127,9 +127,13 @@ class Database:
         self,
         start: datetime | None = None,
         end: datetime | None = None,
+        *, user_id: str | None = None,
     ) -> list[Reminder]:
         conditions = ["status = 'pending'"]
         params: list[str] = []
+        if user_id is not None:
+            conditions.append("user_id = ?")
+            params.append(user_id)
         if start is not None:
             conditions.append("scheduled_at >= ?")
             params.append(start.isoformat())
@@ -189,36 +193,37 @@ class Database:
             )
             return int(cursor.rowcount)
 
-    def delete_reminder(self, reminder_id: int) -> Reminder | None:
+    def delete_reminder(self, reminder_id: int, *, user_id: str) -> Reminder | None:
         reminder = self.get_reminder(reminder_id)
-        if reminder is None or reminder.status != "pending":
+        if reminder is None or reminder.status != "pending" or reminder.user_id != user_id:
             return None
 
         with self.connect() as db:
-            db.execute(
+            cursor = db.execute(
                 """
                 UPDATE reminders
                 SET status='deleted'
-                WHERE id=? AND status='pending'
+                WHERE id=? AND status='pending' AND user_id=?
                 """,
-                (reminder_id,),
+                (reminder_id, user_id),
             )
-        return reminder
+        return reminder if cursor.rowcount == 1 else None
 
     def update_reminder(
         self,
         reminder_id: int,
         title: str,
         scheduled_at: datetime,
+        *, user_id: str,
     ) -> bool:
         with self.connect() as db:
             cursor = db.execute(
                 """
                 UPDATE reminders
                 SET title=?, scheduled_at=?
-                WHERE id=? AND status='pending'
+                WHERE id=? AND status='pending' AND user_id=?
                 """,
-                (title, scheduled_at.isoformat(), reminder_id),
+                (title, scheduled_at.isoformat(), reminder_id, user_id),
             )
             return cursor.rowcount == 1
 

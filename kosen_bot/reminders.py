@@ -53,14 +53,14 @@ class ReminderService:
             raise ValueError("未来の日時を指定してください")
         return self.db.add_reminder(item.title, item.scheduled_at, channel_id, user_id, current)
 
-    def list_all(self, now: datetime | None = None) -> list[Reminder]:
+    def list_all(self, now: datetime | None = None, *, user_id: str | None = None) -> list[Reminder]:
         current = now or now_jst()
-        return self.db.list_reminders(start=current)
+        return self.db.list_reminders(start=current, user_id=user_id)
 
-    def list_for_day(self, day: date) -> list[Reminder]:
+    def list_for_day(self, day: date, *, user_id: str | None = None) -> list[Reminder]:
         start = datetime.combine(day, time.min, tzinfo=JST)
         end = start + timedelta(days=1)
-        return self.db.list_reminders(start=start, end=end)
+        return self.db.list_reminders(start=start, end=end, user_id=user_id)
 
     def due(self, now: datetime | None = None, late_window_minutes: int = 30) -> list[Reminder]:
         current = now or now_jst()
